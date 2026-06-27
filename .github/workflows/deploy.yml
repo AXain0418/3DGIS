@@ -1,0 +1,53 @@
+name: Deploy to GitHub Pages
+
+on:
+  # 當 push 到 main 或 master 分支時觸發
+  push:
+    branches: ["main", "master"]
+  # 允許手動觸發部署
+  workflow_dispatch:
+
+# 設定 GitHub Pages 所需的權限
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 確保只有一個部署任務在執行
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+        
+      - name: 設定 Node.js 環境
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          
+      - name: 安裝相依套件
+        run: npm ci
+        
+      - name: 專案打包 (Build)
+        run: npm run build
+        
+      - name: 設定 GitHub Pages
+        uses: actions/configure-pages@v4
+        
+      - name: 上傳打包成品 (Artifact)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './dist'
+          
+      - name: 部署至 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

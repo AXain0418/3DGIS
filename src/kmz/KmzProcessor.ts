@@ -57,17 +57,75 @@ export class KmzProcessor {
     const parser = new DOMParser();
     const xmlDoc = parser.parseFromString(kmlText, 'text/xml');
     
-    // 基本解析邏輯，實際可能需要適應不同產製工具的 KML 結構
-    const longitudeNode = xmlDoc.getElementsByTagName('longitude')[0];
-    const latitudeNode = xmlDoc.getElementsByTagName('latitude')[0];
-    const altitudeNode = xmlDoc.getElementsByTagName('altitude')[0];
-    const headingNode = xmlDoc.getElementsByTagName('heading')[0];
+    // 優先尋找 Model 節點內的定位，避免抓到 LookAt 或 Camera 的視角座標
+    const modelNodes = xmlDoc.getElementsByTagName('Model');
+    let locationNode = null;
+    let orientationNode = null;
+    let scaleNode = null;
+    let altitudeModeNode = null;
+
+    if (modelNodes.length > 0) {
+      locationNode = modelNodes[0].getElementsByTagName('Location')[0];
+      orientationNode = modelNodes[0].getElementsByTagName('Orientation')[0];
+      scaleNode = modelNodes[0].getElementsByTagName('Scale')[0];
+      altitudeModeNode = modelNodes[0].getElementsByTagName('altitudeMode')[0];
+    }
+
+    // Fallback 如果沒有找到 Model，往上層或全域尋找 Location
+    if (!locationNode) locationNode = xmlDoc.getElementsByTagName('Location')[0];
+
+    let lon = 121.5, lat = 25.0, alt = 0;
+    let heading = 0, tilt = 0, roll = 0;
+    let scaleX = 1, scaleY = 1, scaleZ = 1;
+    let altitudeMode = 'clampToGround';
+
+    if (altitudeModeNode) {
+      altitudeMode = altitudeModeNode.textContent || 'clampToGround';
+    }
+
+    if (locationNode) {
+      const lonNode = locationNode.getElementsByTagName('longitude')[0];
+      const latNode = locationNode.getElementsByTagName('latitude')[0];
+      const altNode = locationNode.getElementsByTagName('altitude')[0];
+      if (lonNode) lon = parseFloat(lonNode.textContent || '0');
+      if (latNode) lat = parseFloat(latNode.textContent || '0');
+      if (altNode) alt = parseFloat(altNode.textContent || '0');
+    } else {
+      // 再 fallback 尋找任何經緯度
+      const lonNode = xmlDoc.getElementsByTagName('longitude')[0];
+      const latNode = xmlDoc.getElementsByTagName('latitude')[0];
+      if (lonNode) lon = parseFloat(lonNode.textContent || '0');
+      if (latNode) lat = parseFloat(latNode.textContent || '0');
+    }
+
+    if (orientationNode) {
+      const hNode = orientationNode.getElementsByTagName('heading')[0];
+      const tNode = orientationNode.getElementsByTagName('tilt')[0];
+      const rNode = orientationNode.getElementsByTagName('roll')[0];
+      if (hNode) heading = parseFloat(hNode.textContent || '0');
+      if (tNode) tilt = parseFloat(tNode.textContent || '0');
+      if (rNode) roll = parseFloat(rNode.textContent || '0');
+    } else {
+      const hNode = xmlDoc.getElementsByTagName('heading')[0];
+      if (hNode) heading = parseFloat(hNode.textContent || '0');
+    }
+
+    if (scaleNode) {
+      const xNode = scaleNode.getElementsByTagName('x')[0];
+      const yNode = scaleNode.getElementsByTagName('y')[0];
+      const zNode = scaleNode.getElementsByTagName('z')[0];
+      if (xNode) scaleX = parseFloat(xNode.textContent || '1');
+      if (yNode) scaleY = parseFloat(yNode.textContent || '1');
+      if (zNode) scaleZ = parseFloat(zNode.textContent || '1');
+    }
 
     return {
-      longitude: longitudeNode ? parseFloat(longitudeNode.textContent || '0') : 121.5,
-      latitude: latitudeNode ? parseFloat(latitudeNode.textContent || '0') : 25.0,
-      altitude: altitudeNode ? parseFloat(altitudeNode.textContent || '0') : 0,
-      heading: headingNode ? parseFloat(headingNode.textContent || '0') : 0
+      longitude: lon,
+      latitude: lat,
+      altitude: alt,
+      heading, tilt, roll,
+      scaleX, scaleY, scaleZ,
+      altitudeMode
     };
   }
 
@@ -81,21 +139,42 @@ export class KmzProcessor {
       });
 
       const loadingManager = new THREE.LoadingManager();
+      let isTextureLoading = false;
+
+      loadingManager.onStart = () => {
+        isTextureLoading = true;
+      };
+
       const loader = new ColladaLoader(loadingManager);
       
       try {
         const collada = loader.parse(processedDae, '');
         const scene = collada.scene;
 
-        const exporter = new GLTFExporter();
-        exporter.parse(
-          scene,
-          (gltf) => {
-            resolve(gltf as ArrayBuffer);
-          },
-          (err) => reject(err),
-          { binary: true }
-        );
+        // KML 通常預設 up-axis 為 Z，Three.js ColladaLoader 會根據 dae 檔內的定義轉換
+        // 我們在此確保旋轉為正常的坐標系
+
+        const doExport = () => {
+          const exporter = new GLTFExporter();
+          exporter.parse(
+            scene,
+            (gltf) => resolve(gltf as ArrayBuffer),
+            (err) => reject(err),
+            { binary: true }
+          );
+        };
+
+        if (isTextureLoading) {
+          loadingManager.onLoad = () => doExport();
+          loadingManager.onError = (url) => {
+            console.warn(`貼圖載入失敗: ${url}`);
+            // 即使部分貼圖失敗，仍嘗試匯出
+            doExport();
+          };
+        } else {
+          // 沒有貼圖需要載入，直接匯出
+          doExport();
+        }
       } catch (err) {
         reject(err);
       }
@@ -103,27 +182,53 @@ export class KmzProcessor {
   }
 
   private async renderModelToCesium(gltfBuffer: ArrayBuffer, coords: any) {
-    const position = Cesium.Cartesian3.fromDegrees(coords.longitude, coords.latitude, coords.altitude);
-    const heading = Cesium.Math.toRadians(coords.heading);
-    const hpr = new Cesium.HeadingPitchRoll(heading, 0, 0);
-    const orientation = Cesium.Transforms.headingPitchRollQuaternion(position, hpr);
+    let finalAltitude = coords.altitude;
 
+    // 若不是絕對高程，且具有地形資料，需進行貼地計算 (可選)
+    if (coords.altitudeMode !== 'absolute') {
+      try {
+        const positions = [Cesium.Cartographic.fromDegrees(coords.longitude, coords.latitude)];
+        await Cesium.sampleTerrainMostDetailed(this.mapManager.viewer.terrainProvider, positions);
+        if (positions[0].height !== undefined) {
+          finalAltitude += positions[0].height;
+        }
+      } catch (e) {
+        console.warn('地形高程取樣失敗，使用預設高程', e);
+      }
+    }
+
+    const position = Cesium.Cartesian3.fromDegrees(coords.longitude, coords.latitude, finalAltitude);
+    
+    // 轉換 KML Heading, Tilt, Roll (度轉弧度)
+    // 【校正】許多從 SketchUp 或 Google Earth 匯出的 KML 模型，其預設坐標系的 +X/+Y 與 Cesium 的預設方向相差 90 度
+    // 若發現南北向與東西向顛倒，通常是需要加上或減去 90 度 (Math.PI / 2)
+    const headingCorrection = Math.PI / 2; 
+    const heading = Cesium.Math.toRadians(coords.heading) + headingCorrection;
+    const pitch = Cesium.Math.toRadians(coords.tilt);
+    const roll = Cesium.Math.toRadians(coords.roll);
+    
+    const hpr = new Cesium.HeadingPitchRoll(heading, pitch, roll);
     const modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(position, hpr);
+
+    // 處理 Scale
+    if (coords.scaleX !== 1 || coords.scaleY !== 1 || coords.scaleZ !== 1) {
+      const scaleMatrix = Cesium.Matrix4.fromScale(new Cesium.Cartesian3(coords.scaleX, coords.scaleY, coords.scaleZ));
+      Cesium.Matrix4.multiply(modelMatrix, scaleMatrix, modelMatrix);
+    }
 
     const model = await Cesium.Model.fromGltfAsync({
       gltf: new Uint8Array(gltfBuffer),
-      modelMatrix: modelMatrix,
-      scale: 1.0,
+      modelMatrix: modelMatrix
     });
 
     this.mapManager.viewer.scene.primitives.add(model);
     
     // 飛至模型位置
     this.mapManager.viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(coords.longitude, coords.latitude, coords.altitude + 200),
+      destination: Cesium.Cartesian3.fromDegrees(coords.longitude, coords.latitude, finalAltitude + 150),
       orientation: {
-        heading: 0,
-        pitch: Cesium.Math.toRadians(-45),
+        heading: Cesium.Math.toRadians(0),
+        pitch: Cesium.Math.toRadians(-30),
         roll: 0
       }
     });
