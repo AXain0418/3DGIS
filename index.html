@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D GIS 模型圖台</title>
+    <!-- Cesium 樣式 -->
+    <link href="node_modules/cesium/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+  </head>
+  <body>
+    <!-- Loading 遮罩 -->
+    <div id="loadingMask" class="loading-mask hidden">
+      <div class="loader"></div>
+      <p id="loadingText">系統初始化中...</p>
+    </div>
+
+    <div id="app">
+      <!-- 3D 視圖容器 -->
+      <div id="cesiumContainer"></div>
+
+      <!-- 控制面板 -->
+      <aside id="sidebar" class="glass-panel">
+        <header>
+          <h1>3D GIS 圖台</h1>
+          <p class="subtitle">都市設計審議空間檢視</p>
+        </header>
+
+        <section class="control-group">
+          <h2>底圖切換</h2>
+          <div class="radio-group">
+            <label>
+              <input type="radio" name="baseMap" value="e-Map" checked>
+              <span>通用電子地圖</span>
+            </label>
+            <label>
+              <input type="radio" name="baseMap" value="ortho">
+              <span>正射影像圖</span>
+            </label>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h2>模型載入 (KMZ)</h2>
+          <div id="dropZone" class="drop-zone">
+            <p>點擊上傳或拖曳 KMZ 檔案至此</p>
+            <input type="file" id="fileInput" accept=".kmz" class="hidden">
+          </div>
+          <p class="help-text">限 50MB 內，純前端轉檔</p>
+        </section>
+
+        <section class="control-group">
+          <h2>日照分析</h2>
+          <label class="toggle-switch">
+            <input type="checkbox" id="shadowToggle">
+            <span class="slider"></span>
+            <span class="label-text">啟用動態陰影</span>
+          </label>
+          <div class="time-slider-container">
+            <label for="timeSlider">模擬時間</label>
+            <input type="range" id="timeSlider" min="6" max="18" step="0.5" value="12">
+            <span id="timeDisplay">12:00</span>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h2>視角書籤</h2>
+          <button id="addBookmarkBtn" class="btn primary">儲存當前視角</button>
+          <ul id="bookmarkList" class="bookmark-list"></ul>
+        </section>
+
+        <section class="control-group action-group">
+          <button id="resetBtn" class="btn danger">清除所有模型</button>
+        </section>
+      </aside>
+    </div>
+    
+    <!-- 設定 Cesium Base URL -->
+    <script>
+      window.CESIUM_BASE_URL = '/node_modules/cesium/Build/Cesium/';
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

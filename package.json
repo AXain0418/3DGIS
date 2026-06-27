@@ -1,0 +1,20 @@
+{
+  "name": "3dgis",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@types/three": "^0.165.0",
+    "cesium": "^1.118.2",
+    "jszip": "^3.10.1",
+    "three": "^0.165.0",
+    "typescript": "^5.2.2",
+    "vite": "^5.2.0",
+    "vite-plugin-cesium": "^1.2.23"
+  }
+}
