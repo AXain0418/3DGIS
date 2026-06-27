@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import cesium from 'vite-plugin-cesium';
 
 export default defineConfig({
-  base: './', // 確保打包後的資源路徑使用相對路徑，相容 GitHub Pages
+  base: '/3DGIS/', // 確保路徑完全對應 GitHub Pages 倉庫名稱
   server: {
     port: 3000,
     open: true

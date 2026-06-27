@@ -19,8 +19,8 @@ export class MapManager {
       navigationHelpButton: false,
       navigationInstructionsInitiallyVisible: false,
       scene3DOnly: true,
-      shadows: true,
-      terrain: Cesium.Terrain.fromWorldTerrain()
+      shadows: true
+      // terrain: Cesium.Terrain.fromWorldTerrain() // 移除預設地形以避免無 Token 時報錯 (401)
     });
 
     // 隱藏版權資訊
