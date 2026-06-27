@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { ColladaLoader } from 'three/examples/jsm/loaders/ColladaLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import * as Cesium from 'cesium';
-import { MapManager } from './MapManager';
+import { MapManager } from '../map/MapManager';
 
 export class KmzProcessor {
   constructor(private mapManager: MapManager) {}
@@ -216,8 +216,11 @@ export class KmzProcessor {
       Cesium.Matrix4.multiply(modelMatrix, scaleMatrix, modelMatrix);
     }
 
+    const gltfBlob = new Blob([gltfBuffer], { type: 'model/gltf-binary' });
+    const gltfUrl = URL.createObjectURL(gltfBlob);
+
     const model = await Cesium.Model.fromGltfAsync({
-      gltf: new Uint8Array(gltfBuffer),
+      url: gltfUrl,
       modelMatrix: modelMatrix
     });
 
